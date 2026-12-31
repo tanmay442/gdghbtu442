@@ -1,11 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { DraftingLabel } from "@/components/gdg/drafting-label";
 import { useLiveTeamArchive } from "@/lib/live-data";
 import { cn } from "@/lib/utils";
 import { TeamYearLinks } from "@/components/gdg/team-year-links";
+
+function CurrentTeamLink() {
+  return (
+    <Link
+      href="/team"
+      className="inline-flex items-center gap-2 rounded-full border border-[#d6cdbb] bg-[#f9f5ec] px-4 py-2 text-[13px] font-semibold text-[#1e1c19] transition-colors hover:bg-[#efe8d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4] dark:border-[#332e27] dark:bg-[#1b1916] dark:text-[#f3ede0] dark:hover:bg-[#24211c]"
+    >
+      <ArrowLeft className="size-4" aria-hidden="true" />
+      Back to Current Team
+    </Link>
+  );
+}
 
 function LinkedInIcon() {
   return (
@@ -45,7 +58,8 @@ export function TeamArchiveView() {
   if (!active) {
     return (
       <section className="mx-auto max-w-[1360px] px-6 py-14 sm:px-10 lg:px-14 lg:py-20">
-        <p className="text-[15px] text-[#5c554b] dark:text-[#b7aea0]">
+        <CurrentTeamLink />
+        <p className="mt-4 text-[15px] text-[#5c554b] dark:text-[#b7aea0]">
           No archived teams yet.
         </p>
       </section>
@@ -85,6 +99,9 @@ export function TeamArchiveView() {
           className="mt-6 flex flex-wrap items-center gap-2"
         >
           <TeamYearLinks cohorts={cohorts} selected={active.cohort} />
+          <div className="w-full sm:ml-auto sm:w-auto">
+            <CurrentTeamLink />
+          </div>
         </nav>
       </div>
 
