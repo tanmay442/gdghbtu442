@@ -7,6 +7,7 @@ export type MasonryItem = {
   readonly description?: string;
   readonly alt?: string;
   readonly url?: string;
+  readonly videoEmbedUrl?: string;
   readonly width?: number;
   readonly height?: number;
   readonly span?: number;

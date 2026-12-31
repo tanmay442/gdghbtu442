@@ -7,14 +7,24 @@ export {
   type GdgEvent,
 } from "@/lib/events";
 
+export type MediaKind = "image" | "video";
+
 export type MediaCarouselItem = {
   readonly src: string;
   readonly alt: string;
   readonly title: string;
   readonly subtitle: string;
+  readonly mediaType?: MediaKind;
 };
 
 export const MEDIA_ITEMS = [
+  {
+    src: "https://drive.google.com/file/d/1T1ysnMtgJKDVEhlYbOsI5FeknYkARpqq/view",
+    alt: "GDG HBTU campus highlight video",
+    title: "GDG HBTU Highlight Reel",
+    subtitle: "GDG On Campus · HBTU",
+    mediaType: "video",
+  },
   {
     src: "/api/assets/media/devfest-2026/community.webp",
     alt: "Attendees and organisers gather for a group photo at the close of DevFest",

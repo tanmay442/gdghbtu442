@@ -44,7 +44,9 @@ export function MediaSection() {
     return () => observer.disconnect();
   }, [inView]);
 
-  const previewItems = mediaItems.slice(0, HOME_CAROUSEL_LIMIT);
+  const previewItems = mediaItems
+    .filter((item) => item.mediaType !== "video")
+    .slice(0, HOME_CAROUSEL_LIMIT);
 
   return (
     <section

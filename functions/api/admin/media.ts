@@ -8,8 +8,27 @@ type MediaPayload = {
   alt?: string;
   title?: string;
   subtitle?: string;
+  mediaType?: "image" | "video";
   sortOrder?: number;
 };
+
+const DRIVE_ID_PATTERNS = [
+  /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})/i,
+  /drive\.google\.com\/(?:open|uc|thumbnail)\?(?:[^#]*&)?id=([a-zA-Z0-9_-]{10,})/i,
+  /lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/i,
+] as const;
+
+const RAW_DRIVE_ID = /^[a-zA-Z0-9_-]{10,128}$/;
+
+function extractDriveFileId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  for (const pattern of DRIVE_ID_PATTERNS) {
+    const match = pattern.exec(trimmed);
+    if (match?.[1]) return match[1];
+  }
+  return RAW_DRIVE_ID.test(trimmed) ? trimmed : null;
+}
 
 export async function onRequestPost({ request, env }: PagesContext) {
   const denied = await requireAdmin(request, env);
@@ -22,16 +41,32 @@ export async function onRequestPost({ request, env }: PagesContext) {
     return json({ error: "Invalid JSON" }, 400);
   }
 
-  const src = String(body.src ?? "").trim();
+  const rawSrc = String(body.src ?? "").trim();
   const title = String(body.title ?? "").trim();
   const subtitle = String(body.subtitle ?? "GDG HBTU").trim();
   const alt = String(body.alt ?? title).trim();
+  const mediaType: "image" | "video" =
+    body.mediaType === "video" ? "video" : "image";
 
-  if (!src || !title) {
+  if (!rawSrc || !title) {
     return json({ error: "src and title are required" }, 400);
   }
 
-  const id = body.id?.trim() || `media-${crypto.randomUUID().slice(0, 8)}`;
+  let src = rawSrc;
+  if (mediaType === "video") {
+    const driveId = extractDriveFileId(rawSrc);
+    if (!driveId) {
+      return json(
+        { error: "Please provide a valid Google Drive video link or file ID" },
+        400
+      );
+    }
+    src = `https://drive.google.com/file/d/${encodeURIComponent(driveId)}/view`;
+  }
+
+  const id =
+    body.id?.trim() ||
+    `${mediaType === "video" ? "video" : "media"}-${crypto.randomUUID().slice(0, 8)}`;
 
   let sortOrder =
     typeof body.sortOrder === "number" && Number.isFinite(body.sortOrder)
@@ -56,16 +91,17 @@ export async function onRequestPost({ request, env }: PagesContext) {
   }
 
   await env.DB.prepare(
-    `INSERT INTO media_items (id, src, alt, title, subtitle, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO media_items (id, src, alt, title, subtitle, media_type, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        src = excluded.src,
        alt = excluded.alt,
        title = excluded.title,
        subtitle = excluded.subtitle,
+       media_type = excluded.media_type,
        sort_order = excluded.sort_order`
   )
-    .bind(id, src, alt, title, subtitle, sortOrder)
+    .bind(id, src, alt, title, subtitle, mediaType, sortOrder)
     .run();
 
   const saved = await env.DB.prepare("SELECT * FROM media_items WHERE id = ?")

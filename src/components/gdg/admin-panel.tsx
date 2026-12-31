@@ -22,16 +22,28 @@ import {
   Lock,
   LogOut,
   Pencil,
+  Play,
   Plus,
   Search,
   Share2,
   Trash2,
   Upload,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { getEventHref, isUpcomingEvent, type GdgEvent } from "@/lib/events";
-import type { TeamCategory, TeamCategoryId, TeamMember } from "@/lib/site-data";
+import {
+  extractGoogleDriveFileId,
+  getGoogleDriveThumbnailUrl,
+  getGoogleDriveViewUrl,
+} from "@/lib/google-drive";
+import type {
+  MediaKind,
+  TeamCategory,
+  TeamCategoryId,
+  TeamMember,
+} from "@/lib/site-data";
 import type { PastTeamCohort, PastTeamMember } from "@/lib/team-archive";
 import type { LiveMediaItem } from "@/lib/live-data";
 import { compressImageToWebP } from "@/lib/image-compress";
@@ -40,6 +52,7 @@ import { cn } from "@/lib/utils";
 type AdminTab = "events" | "team" | "media";
 type EventFilter = "all" | "upcoming" | "previous";
 type TeamAdminFilter = TeamCategoryId | "archive";
+type MediaAdminFilter = "all" | MediaKind;
 
 const GDG_ACCENTS = [
   { label: "Blue", value: "#4285f4" },
@@ -138,6 +151,7 @@ const EMPTY_ARCHIVE_FORM: ArchiveMemberFormState = {
 
 type MediaFormState = {
   id: string;
+  mediaType: MediaKind;
   src: string;
   title: string;
   subtitle: string;
@@ -174,6 +188,7 @@ function suggestNextCohort(cohorts: readonly PastTeamCohort[]): string {
 
 const EMPTY_MEDIA_FORM: MediaFormState = {
   id: "",
+  mediaType: "image",
   src: "",
   title: "",
   subtitle: "GDG On Campus · HBTU",
@@ -428,6 +443,7 @@ export function AdminPanel() {
 
   const [mediaForm, setMediaForm] = useState<MediaFormState>(EMPTY_MEDIA_FORM);
   const [editingMedia, setEditingMedia] = useState(false);
+  const [mediaFilter, setMediaFilter] = useState<MediaAdminFilter>("all");
 
   const [rolloverOpen, setRolloverOpen] = useState(false);
   const [rolloverCohort, setRolloverCohort] = useState("");
@@ -647,15 +663,31 @@ export function AdminPanel() {
     );
   }, [activeTeamCategory, search]);
 
+  const videoMediaCount = useMemo(
+    () => mediaItems.filter((m) => m.mediaType === "video").length,
+    [mediaItems]
+  );
+
+  const photoMediaCount = mediaItems.length - videoMediaCount;
+
   const visibleMedia = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return mediaItems;
-    return mediaItems.filter(
-      (m) =>
+    return mediaItems.filter((m) => {
+      const kind: MediaKind = m.mediaType === "video" ? "video" : "image";
+      if (mediaFilter !== "all" && kind !== mediaFilter) return false;
+      if (!q) return true;
+      return (
         m.title.toLowerCase().includes(q) ||
         m.subtitle.toLowerCase().includes(q)
-    );
-  }, [mediaItems, search]);
+      );
+    });
+  }, [mediaItems, mediaFilter, search]);
+
+  const openNewVideoDrawer = () => {
+    setMediaForm({ ...EMPTY_MEDIA_FORM, mediaType: "video" });
+    setEditingMedia(false);
+    setDrawerOpen(true);
+  };
 
   const openNewDrawer = () => {
     if (tab === "events") {
@@ -1061,6 +1093,7 @@ export function AdminPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: mediaForm.id || undefined,
+          mediaType: mediaForm.mediaType,
           src: mediaForm.src,
           title: mediaForm.title,
           subtitle: mediaForm.subtitle,
@@ -1068,10 +1101,26 @@ export function AdminPanel() {
         }),
       });
       const data = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Failed to save photo");
+      if (!res.ok) {
+        throw new Error(
+          data.error ??
+            (mediaForm.mediaType === "video"
+              ? "Failed to save video"
+              : "Failed to save photo")
+        );
+      }
       setDrawerOpen(false);
       await loadAll();
-      notify("ok", editingMedia ? "Photo updated" : "Photo added to gallery");
+      notify(
+        "ok",
+        mediaForm.mediaType === "video"
+          ? editingMedia
+            ? "Video updated"
+            : "Google Drive video added to /media"
+          : editingMedia
+            ? "Photo updated"
+            : "Photo added to gallery"
+      );
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -1234,7 +1283,7 @@ export function AdminPanel() {
               id: "media" as const,
               label: "Media Gallery",
               count: mediaItems.length,
-              meta: "Campus photos & highlights",
+              meta: `${photoMediaCount} photos · ${videoMediaCount} ${videoMediaCount === 1 ? "video" : "videos"}`,
               accent: "#34a853",
               icon: ImageIcon,
             },
@@ -1295,7 +1344,7 @@ export function AdminPanel() {
                   ? "Search events..."
                   : tab === "team"
                     ? "Search members..."
-                    : "Search photos..."
+                    : "Search photos & videos..."
               }
               className={cn(INPUT_CLASS, "pl-9")}
             />
@@ -1361,9 +1410,45 @@ export function AdminPanel() {
               </button>
             </div>
           ) : null}
+          {tab === "media" ? (
+            <div className="inline-flex items-center gap-1 rounded-[6px] border border-[#dcd4c3] bg-[#f9f5ec] p-1 dark:border-[#2e2a24] dark:bg-[#1b1916]">
+              {(
+                [
+                  { id: "all", label: `All (${mediaItems.length})` },
+                  { id: "image", label: `Photos (${photoMediaCount})` },
+                  { id: "video", label: `Videos (${videoMediaCount})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setMediaFilter(f.id)}
+                  className={cn(
+                    "cursor-pointer rounded-[4px] px-3 py-1.5 text-[12px] font-semibold transition-colors",
+                    mediaFilter === f.id
+                      ? "bg-[#1e1c19] text-[#f6f0e4] dark:bg-[#f3ede0] dark:text-[#131210]"
+                      : "text-[#5c554b] hover:bg-[#ede5d4] dark:text-[#9e9587] dark:hover:bg-[#26221d]"
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {tab === "media" ? (
+            <button
+              type="button"
+              onClick={openNewVideoDrawer}
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[6px] border border-[#dcd4c3] bg-[#f9f5ec] px-3.5 py-2.5 text-[12px] font-semibold tracking-[0.08em] text-[#1e1c19] uppercase transition-colors hover:border-[#bfb5a2] hover:bg-[#ede5d4] dark:border-[#332e27] dark:bg-[#1b1916] dark:text-[#f3ede0] dark:hover:border-[#494238] dark:hover:bg-[#26221d]"
+            >
+              <Video className="size-3.5" />
+              <span>Add Drive Video</span>
+            </button>
+          ) : null}
+
           {tab === "team" ? (
             <button
               type="button"
@@ -1665,58 +1750,92 @@ export function AdminPanel() {
 
       {tab === "media" ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-          {visibleMedia.map((item) => (
-            <div
-              key={item.id ?? item.src}
-              className="group overflow-hidden rounded-[8px] border border-[#dcd4c3] bg-[#f9f5ec] transition-all hover:border-[#bfb5a2] dark:border-[#2e2a24] dark:bg-[#1b1916] dark:hover:border-[#443d34]"
-            >
-              <div className="relative aspect-[4/3] overflow-hidden bg-[#ede5d4]/60 dark:bg-[#131210]">
-                <img
-                  src={item.src}
-                  alt={item.alt}
-                  className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-2 p-3.5">
-                <div className="min-w-0">
-                  <div className="truncate text-[13.5px] font-bold text-[#1e1c19] dark:text-[#f3ede0]">
-                    {item.title}
+          {visibleMedia.map((item) => {
+            const isVideo = item.mediaType === "video";
+            const driveId = isVideo ? extractGoogleDriveFileId(item.src) : null;
+            const thumbSrc =
+              isVideo && driveId
+                ? getGoogleDriveThumbnailUrl(driveId, 800)
+                : item.src;
+
+            return (
+              <div
+                key={item.id ?? item.src}
+                className="group overflow-hidden rounded-[8px] border border-[#dcd4c3] bg-[#f9f5ec] transition-all hover:border-[#bfb5a2] dark:border-[#2e2a24] dark:bg-[#1b1916] dark:hover:border-[#443d34]"
+              >
+                <div className="relative aspect-[4/3] overflow-hidden bg-[#ede5d4]/60 dark:bg-[#131210]">
+                  <img
+                    src={thumbSrc}
+                    alt={item.alt}
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  {isVideo ? (
+                    <>
+                      <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#1e1c19]/85 px-2.5 py-0.5 font-mono text-[10px] font-semibold tracking-[0.1em] text-[#f6f0e4] uppercase backdrop-blur-xs">
+                        <Play className="size-2.5 fill-current" />
+                        <span>Drive Video</span>
+                      </span>
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
+                        <span className="inline-flex size-10 items-center justify-center rounded-full border border-white/40 bg-[#1e1c19]/75 text-white">
+                          <Play className="ml-0.5 size-4 fill-current" />
+                        </span>
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+                <div className="flex items-center justify-between gap-2 p-3.5">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13.5px] font-bold text-[#1e1c19] dark:text-[#f3ede0]">
+                      {item.title}
+                    </div>
+                    <div className="truncate text-[11.5px] text-[#7a7265] dark:text-[#9e9587]">
+                      {item.subtitle}
+                    </div>
                   </div>
-                  <div className="truncate text-[11.5px] text-[#7a7265] dark:text-[#9e9587]">
-                    {item.subtitle}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {isVideo && driveId ? (
+                      <a
+                        href={getGoogleDriveViewUrl(driveId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${item.title} on Google Drive`}
+                        className="inline-flex size-8 items-center justify-center rounded-[5px] border border-[#dcd4c3] bg-[#f6f0e4] text-[#5c554b] hover:text-[#1e1c19] dark:border-[#332e27] dark:bg-[#131210] dark:text-[#9e9587] dark:hover:text-[#f3ede0]"
+                      >
+                        <ArrowUpRight className="size-3.5" />
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediaForm({
+                          id: item.id ?? "",
+                          mediaType: isVideo ? "video" : "image",
+                          src: item.src,
+                          title: item.title,
+                          subtitle: item.subtitle,
+                          alt: item.alt,
+                        });
+                        setEditingMedia(true);
+                        setDrawerOpen(true);
+                      }}
+                      aria-label={`Edit ${item.title}`}
+                      className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[5px] border border-[#dcd4c3] bg-[#f6f0e4] text-[#1e1c19] hover:bg-[#ede5d4] dark:border-[#332e27] dark:bg-[#131210] dark:text-[#f3ede0] dark:hover:bg-[#26221d]"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteMedia(item)}
+                      aria-label={`Delete ${item.title}`}
+                      className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[5px] border border-[#ea4335]/35 bg-[#ea4335]/10 text-[#ea4335] hover:bg-[#ea4335] hover:text-white"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMediaForm({
-                        id: item.id ?? "",
-                        src: item.src,
-                        title: item.title,
-                        subtitle: item.subtitle,
-                        alt: item.alt,
-                      });
-                      setEditingMedia(true);
-                      setDrawerOpen(true);
-                    }}
-                    aria-label={`Edit ${item.title}`}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[5px] border border-[#dcd4c3] bg-[#f6f0e4] text-[#1e1c19] hover:bg-[#ede5d4] dark:border-[#332e27] dark:bg-[#131210] dark:text-[#f3ede0] dark:hover:bg-[#26221d]"
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteMedia(item)}
-                    aria-label={`Delete ${item.title}`}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[5px] border border-[#ea4335]/35 bg-[#ea4335]/10 text-[#ea4335] hover:bg-[#ea4335] hover:text-white"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : null}
 
@@ -1727,7 +1846,9 @@ export function AdminPanel() {
             ? "EVENTS · D1 + R2"
             : tab === "team"
               ? "TEAM · D1 + R2"
-              : "MEDIA · D1 + R2"
+              : mediaForm.mediaType === "video"
+                ? "MEDIA · GOOGLE DRIVE (NO R2)"
+                : "MEDIA · D1 + R2"
         }
         title={
           tab === "events"
@@ -1742,9 +1863,13 @@ export function AdminPanel() {
                 : editingMember
                   ? "Edit Member"
                   : "Add Member"
-              : editingMedia
-                ? "Edit Photo"
-                : "Upload Photo"
+              : mediaForm.mediaType === "video"
+                ? editingMedia
+                  ? "Edit Drive Video"
+                  : "Add Google Drive Video"
+                : editingMedia
+                  ? "Edit Photo"
+                  : "Upload Photo"
         }
         onClose={() => setDrawerOpen(false)}
       >
@@ -2323,27 +2448,79 @@ export function AdminPanel() {
 
         {tab === "media" ? (
           <form onSubmit={handleSaveMedia} className="space-y-5">
-            <div>
-              <label className={LABEL_CLASS}>
-                {editingMedia ? "Campus Photo *" : "Campus Photos (Single or Multiple) *"}
-              </label>
-              <ImageDropzone
-                value={mediaForm.src}
-                uploading={uploading}
-                multiple={!editingMedia}
-                hint={
-                  uploadProgress ??
-                  (editingMedia
-                    ? "Auto-compressed to WebP (max 1400px) & stored in Cloudflare R2"
-                    : "Select or drop 1 or many photos — auto-compressed to WebP & saved to R2")
-                }
-                onFile={(file) => void handleUpload(file, "media")}
-                onMultipleFiles={(files) => void handleBatchMediaUpload(files)}
-                onUrlChange={(url) =>
-                  setMediaForm((prev) => ({ ...prev, src: url }))
-                }
-              />
-            </div>
+            {mediaForm.mediaType === "video" ? (
+              <div>
+                <label className={LABEL_CLASS}>Google Drive Video Link *</label>
+                <input
+                  required
+                  value={mediaForm.src}
+                  onChange={(e) =>
+                    setMediaForm((prev) => ({ ...prev, src: e.target.value }))
+                  }
+                  placeholder="https://drive.google.com/file/d/.../view"
+                  className={INPUT_CLASS}
+                />
+                <p className="mt-1.5 text-[12px] text-[#7a7265] dark:text-[#9e9587]">
+                  Streamed directly from Google Drive (not stored in R2) and
+                  shown only on <span className="font-mono">/media</span>. Set
+                  Drive sharing to{" "}
+                  <span className="font-semibold">Anyone with the link</span>.
+                </p>
+                {(() => {
+                  const previewId = extractGoogleDriveFileId(mediaForm.src);
+                  if (!mediaForm.src.trim()) return null;
+                  if (!previewId) {
+                    return (
+                      <p className="mt-2 text-[12px] font-medium text-[#ea4335]">
+                        Unrecognized Google Drive link or file ID.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="mt-3 overflow-hidden rounded-[6px] border border-[#dcd4c3] bg-[#131210] dark:border-[#332e27]">
+                      <div className="relative aspect-video w-full">
+                        <img
+                          src={getGoogleDriveThumbnailUrl(previewId, 800)}
+                          alt="Google Drive video preview"
+                          className="size-full object-cover"
+                        />
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                          <span className="inline-flex size-10 items-center justify-center rounded-full border border-white/40 bg-[#1e1c19]/80 text-white">
+                            <Play className="ml-0.5 size-4 fill-current" />
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <div>
+                <label className={LABEL_CLASS}>
+                  {editingMedia
+                    ? "Campus Photo *"
+                    : "Campus Photos (Single or Multiple) *"}
+                </label>
+                <ImageDropzone
+                  value={mediaForm.src}
+                  uploading={uploading}
+                  multiple={!editingMedia}
+                  hint={
+                    uploadProgress ??
+                    (editingMedia
+                      ? "Auto-compressed to WebP (max 1400px) & stored in Cloudflare R2"
+                      : "Select or drop 1 or many photos — auto-compressed to WebP & saved to R2")
+                  }
+                  onFile={(file) => void handleUpload(file, "media")}
+                  onMultipleFiles={(files) =>
+                    void handleBatchMediaUpload(files)
+                  }
+                  onUrlChange={(url) =>
+                    setMediaForm((prev) => ({ ...prev, src: url }))
+                  }
+                />
+              </div>
+            )}
 
             <div>
               <label className={LABEL_CLASS}>Title *</label>
@@ -2353,7 +2530,11 @@ export function AdminPanel() {
                 onChange={(e) =>
                   setMediaForm((prev) => ({ ...prev, title: e.target.value }))
                 }
-                placeholder="Campus Session"
+                placeholder={
+                  mediaForm.mediaType === "video"
+                    ? "GDG HBTU Highlight Reel"
+                    : "Campus Session"
+                }
                 className={INPUT_CLASS}
               />
             </div>
@@ -2380,7 +2561,11 @@ export function AdminPanel() {
                 onChange={(e) =>
                   setMediaForm((prev) => ({ ...prev, alt: e.target.value }))
                 }
-                placeholder="Describe the photo for accessibility"
+                placeholder={
+                  mediaForm.mediaType === "video"
+                    ? "Describe the video for accessibility"
+                    : "Describe the photo for accessibility"
+                }
                 className={INPUT_CLASS}
               />
             </div>
@@ -2392,7 +2577,13 @@ export function AdminPanel() {
                 className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[6px] bg-[#1e1c19] px-4 py-2.5 text-[12px] font-semibold tracking-[0.12em] text-[#f6f0e4] uppercase hover:bg-[#312d28] disabled:opacity-50 dark:bg-[#f3ede0] dark:text-[#131210] dark:hover:bg-[#e3dac7]"
               >
                 <Check className="size-4" />
-                <span>{editingMedia ? "Save Changes" : "Add to Gallery"}</span>
+                <span>
+                  {editingMedia
+                    ? "Save Changes"
+                    : mediaForm.mediaType === "video"
+                      ? "Add Drive Video"
+                      : "Add to Gallery"}
+                </span>
               </button>
               <button
                 type="button"

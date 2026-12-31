@@ -12,6 +12,7 @@ const CARD = 'masonry__card';
 const MEDIA = 'masonry__media';
 const PARALLAX = 'masonry__parallax';
 const IMAGE = 'masonry__image';
+const PLAY = 'masonry__play';
 const CAPTION = 'masonry__caption';
 const TITLE = 'masonry__title';
 const TEXT = 'masonry__text';
@@ -19,6 +20,7 @@ const GHOST = 'masonry__ghost';
 const BOX = 'masonry-lightbox';
 const BOX_BACKDROP = 'masonry-lightbox__backdrop';
 const BOX_IMAGE = 'masonry-lightbox__image';
+const BOX_VIDEO = 'masonry-lightbox__video';
 const BOX_CAPTION = 'masonry-lightbox__caption';
 const BOX_MUTED = 'masonry-lightbox__muted';
 const BOX_CLOSE = 'masonry-lightbox__button masonry-lightbox__close';
@@ -893,6 +895,13 @@ const Masonry = ({
                 onError={() => markLoaded(id)}
               />
             </span>
+            {item.videoEmbedUrl && (
+              <span className={PLAY} aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M8 5.14v14l11-7-11-7z" />
+                </svg>
+              </span>
+            )}
             {captionMode !== 'none' && (item.title || item.description) && (
               <span className={CAPTION} data-mode={captionMode}>
                 {item.title && <span className={TITLE}>{item.title}</span>}
@@ -965,15 +974,30 @@ const Masonry = ({
             aria-label={openItem.title || openItem.alt || 'Image'}
           >
             <div className={BOX_BACKDROP} data-box-backdrop="" onClick={closeBox} />
-            <img
-              className={BOX_IMAGE}
-              data-box-image=""
-              src={openItem.img}
-              alt={openItem.alt ?? openItem.title ?? ''}
-              draggable={false}
-              style={{ width: box.width, height: box.height, left: box.left, top: box.top, borderRadius: 6 }}
-              onClick={closeBox}
-            />
+            {openItem.videoEmbedUrl ? (
+              <div
+                className={BOX_VIDEO}
+                data-box-image=""
+                style={{ width: box.width, height: box.height, left: box.left, top: box.top, borderRadius: 6 }}
+              >
+                <iframe
+                  src={openItem.videoEmbedUrl}
+                  title={openItem.title || openItem.alt || 'Video'}
+                  allow="autoplay; fullscreen"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <img
+                className={BOX_IMAGE}
+                data-box-image=""
+                src={openItem.img}
+                alt={openItem.alt ?? openItem.title ?? ''}
+                draggable={false}
+                style={{ width: box.width, height: box.height, left: box.left, top: box.top, borderRadius: 6 }}
+                onClick={closeBox}
+              />
+            )}
             {box.room > 0 && (
               <div className={BOX_CAPTION} data-box-fade="" style={{ top: box.top + box.height + 18 }}>
                 {openItem.title && <span>{openItem.title}</span>}

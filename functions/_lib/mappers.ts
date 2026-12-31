@@ -33,6 +33,7 @@ export type MediaRow = {
   alt: string;
   title: string;
   subtitle: string;
+  media_type?: "image" | "video" | null;
   sort_order: number;
 };
 
@@ -98,6 +99,9 @@ export function mapMediaRow(row: MediaRow) {
     alt: row.alt,
     title: row.title,
     subtitle: row.subtitle,
+    mediaType: (row.media_type === "video" ? "video" : "image") as
+      | "image"
+      | "video",
     sortOrder: row.sort_order,
   };
 }
